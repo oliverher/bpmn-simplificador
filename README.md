@@ -34,7 +34,7 @@ VITE_SUPABASE_ANON_KEY=<sua-chave-publica>
 npx supabase login
 npx supabase link --project-ref <seu-projeto-ref>
 # cadastre GEMINI_API_KEY em Edge Functions > Secrets, no painel do Supabase
-# opcionais: GEMINI_MODEL (padrão gemini-3.6-flash) e LIMITE_DIARIO (padrão 40)
+# opcionais: GEMINI_MODEL (padrão gemini-3.5-flash-lite) e LIMITE_DIARIO (padrão 40)
 npx supabase functions deploy analyze-process
 ```
 

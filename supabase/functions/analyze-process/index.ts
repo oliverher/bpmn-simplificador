@@ -3,7 +3,7 @@ import { buildBpmnXml, computeGraphMetrics, sanitizeGraph, type BpmnGraph } from
 
 // A chave fica só nos secrets da função; o navegador nunca a vê.
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
-const MODEL = Deno.env.get("GEMINI_MODEL") || "gemini-3.6-flash";
+const MODEL = Deno.env.get("GEMINI_MODEL") || "gemini-3.5-flash-lite";
 /** Teto de pedidos à IA por dia (somando todos os visitantes). */
 const LIMITE_DIARIO = Number(Deno.env.get("LIMITE_DIARIO")) || 40;
 
@@ -523,6 +523,7 @@ Responda SOMENTE com o JSON no formato solicitado.`,
       `${baseSystem}
 
 Proponha a versão "to-be" (simplificada) do processo cuja modelagem as-is e diagnóstico você recebeu, aplicando os princípios ECRS (Eliminar, Combinar, Reorganizar, Simplificar), SEM remover controles/aprovações obrigatórios por lei ou compliance.
+A aprovação da chefia imediata e a autorização da autoridade competente são controles obrigatórios no serviço público: mantenha-as (podem passar a ser digitais) e elimine apenas aprovações que repitam outra já existente. Mantenha também a comunicação do resultado ao interessado.
 O to-be DEVE ter MENOS atividades (task/userTask/serviceTask) do que o as-is e, sempre que possível, menos trocas de raia (handoffs): elimine etapas redundantes, combine etapas do mesmo ator, automatize verificações com serviceTask e remova retrabalho evitável. Mantenha o mesmo nome de processo e, quando fizer sentido, as mesmas raias.
 
 ${MODELING_RULES}
