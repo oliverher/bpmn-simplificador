@@ -267,7 +267,7 @@ export function StartStep({ onContinue }: Props) {
 
                 {imageCount > 0 && !problem && (
                   <p className="file-privacy">
-                    Imagens e PDFs escaneados são lidos por IA e enviados ao serviço da Anthropic. Não envie
+                    Imagens e PDFs escaneados são lidos por IA e enviados ao serviço Gemini, do Google. Não envie
                     documentos sigilosos.
                   </p>
                 )}

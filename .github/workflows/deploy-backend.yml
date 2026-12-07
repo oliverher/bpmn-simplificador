@@ -8,7 +8,7 @@ on:
       - ".github/workflows/deploy-backend.yml"
 
 env:
-  SUPABASE_PROJECT_REF: dsdibbpdlltpxoshizoz
+  SUPABASE_PROJECT_REF: qzvbxdslppnlkbnvwlht
 
 jobs:
   deploy:

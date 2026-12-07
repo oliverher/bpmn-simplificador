@@ -1,6 +1,6 @@
 # BPMN Simplificador
 
-Aplicativo que recebe o **nome de um processo** ou uma **lista de atividades** e usa a Claude API para:
+Aplicativo que recebe o **nome de um processo** ou uma **lista de atividades** e usa a API do Gemini para:
 
 1. Modelar o processo **"as-is"** (como está) em BPMN 2.0
 2. Analisar criticamente (redundâncias, retrabalho, handoffs desnecessários)
@@ -10,7 +10,7 @@ Aplicativo que recebe o **nome de um processo** ou uma **lista de atividades** e
 ## Stack
 
 - **Frontend**: React + TypeScript + Vite, `bpmn-js` para renderização/edição do diagrama
-- **Backend**: Supabase Edge Function (Deno) que chama a Claude API — a chave fica só no backend, nunca no frontend
+- **Backend**: Supabase Edge Function (Deno) que chama a API do Gemini — a chave fica só no backend, nunca no frontend
 - **Banco**: Supabase Postgres (tabelas `processes` e `process_versions`, com RLS por usuário)
 - **Auth**: Supabase Auth (email/senha)
 
@@ -33,7 +33,8 @@ VITE_SUPABASE_ANON_KEY=<sua-chave-publica>
 ```bash
 npx supabase login
 npx supabase link --project-ref <seu-projeto-ref>
-npx supabase secrets set ANTHROPIC_API_KEY=sk-ant-sua-chave-aqui
+# cadastre GEMINI_API_KEY em Edge Functions > Secrets, no painel do Supabase
+# opcionais: GEMINI_MODEL (padrão gemini-3.6-flash) e LIMITE_DIARIO (padrão 40)
 npx supabase functions deploy analyze-process
 ```
 
@@ -42,7 +43,7 @@ npx supabase functions deploy analyze-process
 ```
 src/                        # Frontend React
 supabase/functions/         # Edge Functions (Deno)
-  analyze-process/          # Chama a Claude API e monta o BPMN
+  analyze-process/          # Chama a API do Gemini e monta o BPMN
   _shared/bpmn-builder.ts   # Gerador de BPMN 2.0 XML a partir de JSON estruturado
 supabase/migrations/        # Schema do banco (processes, process_versions)
 ```

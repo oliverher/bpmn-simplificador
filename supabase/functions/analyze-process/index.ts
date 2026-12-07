@@ -1,13 +1,11 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
 import { buildBpmnXml, computeGraphMetrics, sanitizeGraph, type BpmnGraph } from "../_shared/bpmn-builder.ts";
 
-const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY");
-const SONNET = "claude-sonnet-5";
-// Os dois grafos BPMN são a parte crítica (e a que mais gasta tokens): ficam no modelo mais capaz.
-const GRAPH_MODELS = [SONNET];
-// Resumo, problemas e melhorias são textos curtos: Haiku 4.5 nas 2 primeiras tentativas (o Haiku não aceita
-// `effort`), Sonnet 5 com esforço baixo se ele falhar.
-const TEXT_MODELS = ["claude-haiku-4-5", "claude-haiku-4-5", SONNET];
-const TEXT_EFFORT: Effort | undefined = "low";
+// A chave fica só nos secrets da função; o navegador nunca a vê.
+const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
+const MODEL = Deno.env.get("GEMINI_MODEL") || "gemini-3.6-flash";
+/** Teto de pedidos à IA por dia (somando todos os visitantes). */
+const LIMITE_DIARIO = Number(Deno.env.get("LIMITE_DIARIO")) || 40;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -95,7 +93,7 @@ type ContentBlock =
 const MAX_IMAGES = 8;
 const MAX_IMAGES_CHARS = 4_500_000;
 const MAX_INPUT_CHARS = 120_000;
-const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 /** Valida as imagens recebidas (tipo, base64, quantidade e tamanho). Devolve a mensagem de erro, se houver. */
 function imagesProblem(images: RequestBody["images"]): string | null {
@@ -117,7 +115,7 @@ Regras:
 - Escreva em português, em texto simples: uma linha "Processo: <título>", uma linha "Responsáveis: ...", e depois as etapas numeradas, uma por linha, dizendo quem executa. Decisões e desvios no formato "Se <condição>: vai para o passo N".
 - NÃO invente etapas, responsáveis ou informações que não estejam visíveis. Trechos ilegíveis: escreva [ilegível].
 - Se as imagens não mostrarem um processo, diga isso em uma frase.
-- Responda SOMENTE chamando a ferramenta com o campo solicitado.`;
+- Responda SOMENTE com o JSON no formato solicitado.`;
 
 interface RawGraph {
   process_name: string;
@@ -215,8 +213,6 @@ class AiFieldError extends Error {
   }
 }
 
-type Effort = "low" | "medium" | "high";
-
 interface UsageEntry {
   step: string;
   model: string;
@@ -227,58 +223,34 @@ interface UsageEntry {
   note?: string;
 }
 
-/** Como uma chamada deve ser feita: qual modelo em cada tentativa (o último se repete) e, para os
- *  modelos que suportam, o esforço de raciocínio (o Haiku 4.5 rejeita `effort`). */
 interface CallOptions {
   step: string;
-  models: string[];
-  effort?: Effort;
   usage: UsageEntry[];
 }
 
-// US$ por milhão de tokens (tabela de referência da Anthropic, 2026-06-24). Usado só para estimar custo.
-const PRICE_PER_MTOK: Record<string, { input: number; output: number }> = {
-  "claude-sonnet-5": { input: 2, output: 10 },
-  "claude-haiku-4-5": { input: 1, output: 5 },
-};
-
 function summarizeUsage(entries: UsageEntry[]) {
-  const cost = (e: UsageEntry) => {
-    const p = PRICE_PER_MTOK[e.model] ?? PRICE_PER_MTOK["claude-sonnet-5"];
-    return (e.input_tokens * p.input + e.output_tokens * p.output) / 1_000_000;
-  };
-  const byStep: Record<
-    string,
-    { model: string; attempts: number; input_tokens: number; output_tokens: number; cost_usd: number; retry_notes: string[] }
-  > = {};
+  const by_step: Record<string, { model: string; attempts: number; input_tokens: number; output_tokens: number; retry_notes: string[] }> = {};
   for (const e of entries) {
-    const s = (byStep[e.step] ??= { model: e.model, attempts: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, retry_notes: [] });
+    const s = (by_step[e.step] ??= { model: e.model, attempts: 0, input_tokens: 0, output_tokens: 0, retry_notes: [] });
     if (e.note) s.retry_notes.push(`tentativa ${e.attempt}: ${e.note}`);
     s.attempts += 1;
     s.input_tokens += e.input_tokens;
     s.output_tokens += e.output_tokens;
-    s.cost_usd += cost(e);
-    s.model = e.model;
   }
-  for (const s of Object.values(byStep)) s.cost_usd = Math.round(s.cost_usd * 1e5) / 1e5;
   return {
     calls: entries.length,
     input_tokens: entries.reduce((a, e) => a + e.input_tokens, 0),
     output_tokens: entries.reduce((a, e) => a + e.output_tokens, 0),
-    estimated_cost_usd: Math.round(entries.reduce((a, e) => a + cost(e), 0) * 1e5) / 1e5,
-    by_step: byStep,
+    by_step,
   };
 }
 
-/** Chama a Claude API forçando uma tool call com EXATAMENTE uma propriedade obrigatória no topo
- *  (pedir múltiplos campos numa única chamada mostrou-se pouco confiável), e repete até 3 vezes
- *  quando a IA omite o campo ou devolve uma estrutura incompleta — uma falha intermitente e não
- *  determinística do modelo, não algo que reformular o prompt sozinho elimina. */
-async function callClaudeSingleField<T>(
+/** Pede ao Gemini um JSON com UMA propriedade obrigatória e repete até 3 vezes quando a IA omite o
+ *  campo ou devolve uma estrutura incompleta. */
+async function callGemini<T>(
   opts: CallOptions,
   system: string,
   userContent: string | ContentBlock[],
-  toolName: string,
   fieldName: string,
   fieldSchema: Record<string, unknown>,
   isValid: (value: T) => boolean = () => true,
@@ -286,16 +258,15 @@ async function callClaudeSingleField<T>(
 ): Promise<T> {
   let lastError: AiFieldError | undefined;
   for (let attempt = 1; attempt <= 3; attempt++) {
-    const model = opts.models[Math.min(attempt, opts.models.length) - 1];
     try {
-      const { value: raw, entry } = await callClaudeSingleFieldOnce<T>(opts, model, attempt, system, userContent, toolName, fieldName, fieldSchema);
+      const { value: raw, entry } = await callGeminiOnce<T>(opts, attempt, system, userContent, fieldName, fieldSchema);
       const value = normalize(raw);
       if (!isValid(value)) {
         const shape =
           value && typeof value === "object"
             ? Object.entries(value as Record<string, unknown>).map(([k, v]) => `${k}:${Array.isArray(v) ? "array" : typeof v}`)
             : [typeof value];
-        console.log(JSON.stringify({ event: "invalid_structure", step: opts.step, model, attempt, shape }));
+        console.log(JSON.stringify({ event: "invalid_structure", step: opts.step, model: MODEL, attempt, shape }));
         entry.note = [entry.note, `estrutura inválida (${shape.join(", ")})`].filter(Boolean).join(" | ");
         lastError = new AiFieldError(`A IA retornou o campo '${fieldName}' com estrutura incompleta.`, shape, "invalid_structure");
         continue;
@@ -310,80 +281,90 @@ async function callClaudeSingleField<T>(
   throw lastError;
 }
 
-async function callClaudeSingleFieldOnce<T>(
+async function callGeminiOnce<T>(
   opts: CallOptions,
-  model: string,
   attempt: number,
   system: string,
   userContent: string | ContentBlock[],
-  toolName: string,
   fieldName: string,
   fieldSchema: Record<string, unknown>
 ): Promise<{ value: T; entry: UsageEntry }> {
-  const tool = {
-    name: toolName,
-    description: `Envia o campo '${fieldName}' solicitado.`,
-    input_schema: {
-      type: "object",
-      properties: { [fieldName]: fieldSchema },
-      required: [fieldName],
-    },
-  };
+  const parts =
+    typeof userContent === "string"
+      ? [{ text: userContent }]
+      : userContent.map((c) =>
+          c.type === "text" ? { text: c.text } : { inlineData: { mimeType: c.source.media_type, data: c.source.data } }
+        );
+  const enviar = () =>
+    fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY! },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts }],
+        generationConfig: {
+          maxOutputTokens: 16000,
+          responseMimeType: "application/json",
+          responseSchema: { type: "object", properties: { [fieldName]: fieldSchema }, required: [fieldName] },
+        },
+      }),
+    });
 
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": ANTHROPIC_API_KEY!,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 8000,
-      system,
-      tools: [tool],
-      tool_choice: { type: "tool", name: toolName },
-      messages: [{ role: "user", content: userContent }],
-      ...(opts.effort && model.startsWith("claude-sonnet") ? { output_config: { effort: opts.effort } } : {}),
-    }),
-  });
-
+  // sobrecarga do Google costuma ser passageira: tenta mais duas vezes
+  let response = await enviar();
+  for (const pausa of [2000, 6000]) {
+    if (response.status !== 503 && response.status !== 429) break;
+    await new Promise((r) => setTimeout(r, pausa));
+    response = await enviar();
+  }
   if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Falha na chamada à Claude API: ${errText}`);
+    // o detalhe fica só no log da função
+    console.log(JSON.stringify({ event: "gemini_error", status: response.status, body: (await response.text()).slice(0, 500) }));
+    throw new Error(
+      response.status === 503 || response.status === 429
+        ? "O serviço de IA está sobrecarregado ou sem cota. Tente novamente em alguns minutos."
+        : `Falha na chamada à IA (código ${response.status}).`
+    );
   }
 
   const data = await response.json();
   const entry: UsageEntry = {
     step: opts.step,
-    model,
+    model: MODEL,
     attempt,
-    input_tokens: data.usage?.input_tokens ?? 0,
-    output_tokens: data.usage?.output_tokens ?? 0,
+    input_tokens: data.usageMetadata?.promptTokenCount ?? 0,
+    output_tokens: (data.usageMetadata?.candidatesTokenCount ?? 0) + (data.usageMetadata?.thoughtsTokenCount ?? 0),
     ok: false,
   };
   opts.usage.push(entry);
 
-  const toolUse = data.content?.find((c: { type: string }) => c.type === "tool_use");
-  if (!toolUse || toolUse.input?.[fieldName] === undefined) {
-    entry.note = `campo ausente (chaves: ${Object.keys(toolUse?.input ?? {}).join(", ") || "nenhuma"}; parada: ${data.stop_reason})`;
-    throw new AiFieldError(
-      `A IA não retornou o campo '${fieldName}'.`,
-      Object.keys(toolUse?.input ?? {}),
-      data.stop_reason
-    );
+  const stop = data.candidates?.[0]?.finishReason ?? "sem resposta";
+  const text = (data.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("");
+  let parsed: Record<string, unknown> | undefined;
+  try {
+    parsed = parseLooseJson(text) as Record<string, unknown>;
+  } catch {
+    parsed = undefined;
   }
-  // O modelo às vezes devolve o objeto/lista inteiro como texto JSON em vez de estruturado.
-  let value: unknown = toolUse.input[fieldName];
-  if (typeof value === "string" && (fieldSchema.type === "object" || fieldSchema.type === "array")) {
-    try {
-      value = parseLooseJson(value);
-    } catch (parseError) {
-      const text = value as string;
-      entry.note = `texto JSON inválido (${(parseError as Error).message}; ${text.length} caracteres; início: ${text.slice(0, 100)} | fim: ${text.slice(-100)})`;
-    }
+  if (!parsed || parsed[fieldName] === undefined) {
+    entry.note = `campo ausente (parada: ${stop})`;
+    throw new AiFieldError(`A IA não retornou o campo '${fieldName}'.`, Object.keys(parsed ?? {}), stop);
   }
-  return { value: value as T, entry };
+  return { value: parsed[fieldName] as T, entry };
+}
+
+/** Devolve a resposta de recusa quando o teto do dia acabou (ou não pôde ser conferido). */
+async function conferirLimite(): Promise<Response | null> {
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const { data, error } = await admin.rpc("registrar_uso_ia", { limite: LIMITE_DIARIO });
+  if (!error && data === true) return null;
+  const mensagem = error
+    ? "Não foi possível conferir o limite de uso. Tente novamente."
+    : "O limite diário de análises foi atingido. Tente novamente amanhã.";
+  return new Response(JSON.stringify({ error: mensagem }), {
+    status: error ? 500 : 429,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
 }
 
 Deno.serve(async (req: Request) => {
@@ -391,8 +372,8 @@ Deno.serve(async (req: Request) => {
     return new Response(null, { headers: corsHeaders });
   }
 
-  if (!ANTHROPIC_API_KEY) {
-    return new Response(JSON.stringify({ error: "ANTHROPIC_API_KEY não configurada nos secrets da função." }), {
+  if (!GEMINI_API_KEY) {
+    return new Response(JSON.stringify({ error: "GEMINI_API_KEY não configurada nos secrets da função." }), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
@@ -411,8 +392,10 @@ Deno.serve(async (req: Request) => {
     if (body.mode === "transcribe") {
       const problem = imagesProblem(body.images);
       if (problem) return badRequest(problem);
-      const description = await callClaudeSingleField<string>(
-        { step: "transcribe_images", models: [SONNET], usage },
+      const bloqueio = await conferirLimite();
+      if (bloqueio) return bloqueio;
+      const description = await callGemini<string>(
+        { step: "transcribe_images", usage },
         TRANSCRIBE_SYSTEM,
         [
           ...body.images!.map(
@@ -420,7 +403,6 @@ Deno.serve(async (req: Request) => {
           ),
           { type: "text", text: "Transcreva o processo mostrado nesta(s) imagem(ns)." },
         ],
-        "submit_transcription",
         "description",
         { type: "string" },
         (v) => typeof v === "string" && v.trim().length > 20
@@ -444,6 +426,9 @@ Deno.serve(async (req: Request) => {
       importedAsIs = candidate;
     }
 
+    const bloqueio = await conferirLimite();
+    if (bloqueio) return bloqueio;
+
     const contextLines = [
       body.inputType === "process_name"
         ? `Nome do processo: ${body.input}`
@@ -459,8 +444,8 @@ Deno.serve(async (req: Request) => {
 
 
     // 1) Modelar o as-is
-    const asIsRaw: RawGraph = importedAsIs ?? (await callClaudeSingleField<RawGraph>(
-      { step: "as_is_graph", models: GRAPH_MODELS, usage },
+    const asIsRaw: RawGraph = importedAsIs ?? (await callGemini<RawGraph>(
+      { step: "as_is_graph", usage },
       `${baseSystem}
 
 Modele o processo "as-is" (como está hoje) a partir do que o usuário fornecer (nome de um processo, OU uma lista de atividades).
@@ -470,9 +455,8 @@ Modele o processo "as-is" (como está hoje) a partir do que o usuário fornecer 
 
 ${MODELING_RULES}
 
-Responda SOMENTE chamando a ferramenta com o campo solicitado.`,
+Responda SOMENTE com o JSON no formato solicitado.`,
       contextLines,
-      "submit_as_is_graph",
       "as_is",
       graphSchema,
       isValidRawGraph,
@@ -490,20 +474,18 @@ Responda SOMENTE chamando a ferramenta com o campo solicitado.`,
 
     // 2) Diagnosticar o as-is
     const diagnosisUserContent = `Contexto original informado pelo usuário:\n${contextLines}\n\nModelagem as-is:\n${asIsSummaryText}`;
-    const summary = await callClaudeSingleField<string>(
-      { step: "summary", models: TEXT_MODELS, effort: TEXT_EFFORT, usage },
-      `${baseSystem}\n\nEscreva um resumo executivo (2-4 frases, em português) do processo e do seu principal problema, com base na modelagem as-is fornecida. Responda SOMENTE chamando a ferramenta com o campo solicitado.`,
+    const summary = await callGemini<string>(
+      { step: "summary", usage },
+      `${baseSystem}\n\nEscreva um resumo executivo (2-4 frases, em português) do processo e do seu principal problema, com base na modelagem as-is fornecida. Responda SOMENTE com o JSON no formato solicitado.`,
       diagnosisUserContent,
-      "submit_summary",
       "summary",
       { type: "string" },
       (v) => typeof v === "string" && v.trim().length > 0
     );
-    const issuesFound = await callClaudeSingleField<string[]>(
-      { step: "issues", models: TEXT_MODELS, effort: TEXT_EFFORT, usage },
-      `${baseSystem}\n\nIdentifique, em português, os problemas do processo as-is fornecido (redundâncias, retrabalho, handoffs desnecessários entre atores, gargalos, aprovações redundantes, etapas que não agregam valor). Responda SOMENTE chamando a ferramenta com o campo solicitado.`,
+    const issuesFound = await callGemini<string[]>(
+      { step: "issues", usage },
+      `${baseSystem}\n\nIdentifique, em português, os problemas do processo as-is fornecido (redundâncias, retrabalho, handoffs desnecessários entre atores, gargalos, aprovações redundantes, etapas que não agregam valor). Responda SOMENTE com o JSON no formato solicitado.`,
       diagnosisUserContent,
-      "submit_issues",
       "issues_found",
       { type: "array", items: { type: "string" } },
       (v) => Array.isArray(v) && v.length > 0
@@ -514,8 +496,8 @@ Responda SOMENTE chamando a ferramenta com o campo solicitado.`,
       .map((i) => `- ${i}`)
       .join("\n")}`;
 
-    const toBeRaw = await callClaudeSingleField<RawGraph>(
-      { step: "to_be_graph", models: GRAPH_MODELS, usage },
+    const toBeRaw = await callGemini<RawGraph>(
+      { step: "to_be_graph", usage },
       `${baseSystem}
 
 Proponha a versão "to-be" (simplificada) do processo cuja modelagem as-is e diagnóstico você recebeu, aplicando os princípios ECRS (Eliminar, Combinar, Reorganizar, Simplificar), SEM remover controles/aprovações obrigatórios por lei ou compliance.
@@ -523,9 +505,8 @@ O to-be DEVE ter MENOS atividades (task/userTask/serviceTask) do que o as-is e, 
 
 ${MODELING_RULES}
 
-Responda SOMENTE chamando a ferramenta com o campo solicitado.`,
+Responda SOMENTE com o JSON no formato solicitado.`,
       toBeUserContent,
-      "submit_to_be_graph",
       "to_be",
       graphSchema,
       isValidRawGraph,
@@ -540,11 +521,10 @@ Responda SOMENTE chamando a ferramenta com o campo solicitado.`,
     }
 
     // 4) Recomendações do to-be
-    const recommendations = await callClaudeSingleField<string[]>(
-      { step: "recommendations", models: TEXT_MODELS, effort: TEXT_EFFORT, usage },
-      `${baseSystem}\n\nListe, em português, as melhorias aplicadas na versão to-be em relação ao as-is, cada uma citando o princípio ECRS usado (Eliminar/Combinar/Reorganizar/Simplificar). Responda SOMENTE chamando a ferramenta com o campo solicitado.`,
+    const recommendations = await callGemini<string[]>(
+      { step: "recommendations", usage },
+      `${baseSystem}\n\nListe, em português, as melhorias aplicadas na versão to-be em relação ao as-is, cada uma citando o princípio ECRS usado (Eliminar/Combinar/Reorganizar/Simplificar). Responda SOMENTE com o JSON no formato solicitado.`,
       `Modelagem as-is:\n${asIsSummaryText}\n\nModelagem to-be:\n${graphSummaryText(toBeRaw)}`,
-      "submit_recommendations",
       "recommendations",
       { type: "array", items: { type: "string" } },
       (v) => Array.isArray(v) && v.length > 0
