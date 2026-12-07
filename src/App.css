@@ -1,12 +1,12 @@
 :root {
-  --brand-green-dark: #1b4332;
-  --brand-green: #2d6a4f;
-  --brand-green-light: #eef6f1;
-  --brand-accent: #6b9e91;
-  --brand-accent-hover: #588a7d;
-  --text-main: #1a1a2e;
-  --text-muted: #6b7280;
-  --border-color: #e2e5e9;
+  --brand-green-dark: #185a2d;
+  --brand-green: #238441;
+  --brand-green-light: #e9f8ee;
+  --brand-accent: #eb9136;
+  --brand-accent-hover: #c76c24;
+  --text-main: #161a17;
+  --text-muted: #505a55;
+  --border-color: #dfe6e1;
 }
 
 * {
@@ -16,7 +16,7 @@
 body {
   margin: 0;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  background: #f7f8f6;
+  background: #f2f6f3;
   color: var(--text-main);
 }
 
@@ -283,7 +283,7 @@ button {
 
 .continue-button {
   background: var(--brand-accent);
-  color: white;
+  color: #161a17;
   border: none;
   border-radius: 8px;
   padding: 0.8rem 1.8rem;
@@ -296,7 +296,7 @@ button {
 }
 
 .continue-button:disabled {
-  background: #b9cdc6;
+  background: #c0e6cd;
   cursor: not-allowed;
 }
 
@@ -386,7 +386,7 @@ button {
 }
 
 .dropzone {
-  border: 2px dashed #c8dcd3;
+  border: 2px dashed #c0e6cd;
   border-radius: 12px;
   background: var(--brand-green-light);
   padding: 2.5rem 1rem;
@@ -540,7 +540,7 @@ button {
 }
 
 .metric-reduction {
-  color: #16a34a;
+  color: #238441;
   font-weight: 600;
   font-size: 0.85rem;
 }
@@ -573,14 +573,14 @@ button {
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid #dfe6e1;
 }
 
 .bpmn-viewer-actions button {
   font-size: 0.8rem;
   padding: 0.35rem 0.7rem;
-  border: 1px solid #c9d1cc;
-  background: #f4f7f5;
+  border: 1px solid #c0e6cd;
+  background: #f2f6f3;
   color: var(--text-main);
   border-radius: 6px;
 }
@@ -698,7 +698,7 @@ button {
 }
 
 .deliver-done {
-  color: #16a34a;
+  color: #238441;
   font-size: 0.9rem;
   font-weight: 600;
 }
@@ -731,7 +731,7 @@ button {
 .dropzone:hover,
 .dropzone:focus-visible,
 .dropzone--active {
-  background: #e3f0e8;
+  background: #e9f8ee;
   border-color: var(--brand-green);
 }
 
@@ -794,7 +794,7 @@ button {
 
 .file-item-note {
   font-size: 0.75rem;
-  color: #92600a;
+  color: #8b4d1b;
 }
 
 .file-item-remove {
@@ -808,8 +808,8 @@ button {
 
 .file-privacy {
   font-size: 0.78rem;
-  color: #92600a;
-  background: #fff7e6;
+  color: #8b4d1b;
+  background: #fbf0e5;
   border-radius: 8px;
   padding: 0.5rem 0.7rem;
   margin-top: 0.8rem;
