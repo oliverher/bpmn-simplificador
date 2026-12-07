@@ -1,12 +1,12 @@
 :root {
-  --brand-green-dark: #185a2d;
-  --brand-green: #238441;
-  --brand-green-light: #e9f8ee;
-  --brand-accent: #eb9136;
-  --brand-accent-hover: #c76c24;
-  --text-main: #161a17;
-  --text-muted: #505a55;
-  --border-color: #dfe6e1;
+  --brand-green-dark: #14282a;
+  --brand-green: #2f6b63;
+  --brand-green-light: #efe9dc;
+  --brand-accent: #b3862f;
+  --brand-accent-hover: #d6ae5c;
+  --text-main: #14282a;
+  --text-muted: #4b5450;
+  --border-color: #e2dac5;
 }
 
 * {
@@ -16,7 +16,7 @@
 body {
   margin: 0;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  background: #f2f6f3;
+  background: #efe9dc;
   color: var(--text-main);
 }
 
@@ -283,7 +283,7 @@ button {
 
 .continue-button {
   background: var(--brand-accent);
-  color: #161a17;
+  color: #14282a;
   border: none;
   border-radius: 8px;
   padding: 0.8rem 1.8rem;
@@ -296,7 +296,7 @@ button {
 }
 
 .continue-button:disabled {
-  background: #c0e6cd;
+  background: #e2dac5;
   cursor: not-allowed;
 }
 
@@ -386,7 +386,7 @@ button {
 }
 
 .dropzone {
-  border: 2px dashed #c0e6cd;
+  border: 2px dashed #e2dac5;
   border-radius: 12px;
   background: var(--brand-green-light);
   padding: 2.5rem 1rem;
@@ -425,7 +425,7 @@ button {
 }
 
 .start-error {
-  color: #b91c1c;
+  color: #9b4a3d;
   font-size: 0.85rem;
   margin-top: 0.8rem;
 }
@@ -540,7 +540,7 @@ button {
 }
 
 .metric-reduction {
-  color: #238441;
+  color: #2f6b63;
   font-weight: 600;
   font-size: 0.85rem;
 }
@@ -573,14 +573,14 @@ button {
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem;
-  border-bottom: 1px solid #dfe6e1;
+  border-bottom: 1px solid #e2dac5;
 }
 
 .bpmn-viewer-actions button {
   font-size: 0.8rem;
   padding: 0.35rem 0.7rem;
-  border: 1px solid #c0e6cd;
-  background: #f2f6f3;
+  border: 1px solid #e2dac5;
+  background: #efe9dc;
   color: var(--text-main);
   border-radius: 6px;
 }
@@ -698,7 +698,7 @@ button {
 }
 
 .deliver-done {
-  color: #238441;
+  color: #2f6b63;
   font-size: 0.9rem;
   font-weight: 600;
 }
@@ -731,7 +731,7 @@ button {
 .dropzone:hover,
 .dropzone:focus-visible,
 .dropzone--active {
-  background: #e9f8ee;
+  background: #efe9dc;
   border-color: var(--brand-green);
 }
 
@@ -789,12 +789,12 @@ button {
 }
 
 .file-item--error .file-item-meta {
-  color: #b91c1c;
+  color: #9b4a3d;
 }
 
 .file-item-note {
   font-size: 0.75rem;
-  color: #8b4d1b;
+  color: #9b4a3d;
 }
 
 .file-item-remove {
@@ -808,8 +808,8 @@ button {
 
 .file-privacy {
   font-size: 0.78rem;
-  color: #8b4d1b;
-  background: #fbf0e5;
+  color: #9b4a3d;
+  background: #f8f5ec;
   border-radius: 8px;
   padding: 0.5rem 0.7rem;
   margin-top: 0.8rem;
