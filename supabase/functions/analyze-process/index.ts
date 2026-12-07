@@ -84,6 +84,7 @@ interface RequestBody {
   images?: { media_type: string; data: string }[];
   /** Processo atual já modelado (BPMN importado): dispensa a modelagem do as-is. */
   asIsGraph?: unknown;
+  usuario?: unknown;
 }
 
 type ContentBlock =
@@ -367,6 +368,26 @@ async function conferirLimite(): Promise<Response | null> {
   });
 }
 
+/** Nome, órgão e e-mail informados na entrada do site (não são conferidos). */
+function usuarioValido(u: unknown): u is { nome: string; orgao: string; email: string } {
+  const { nome, orgao, email } = (u ?? {}) as Record<string, unknown>;
+  const texto = (v: unknown, min: number, max: number) => typeof v === "string" && v.trim().length >= min && v.length <= max;
+  return texto(nome, 3, 120) && texto(orgao, 2, 120) && texto(email, 5, 160) && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test((email as string).trim());
+}
+
+/** Guarda quem usou e qual processo. Uma falha aqui não derruba a análise já pronta. */
+async function registrarAnalise(u: { nome: string; orgao: string; email: string }, tipo: string, processo: string) {
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const { error } = await admin.from("analises").insert({
+    nome: u.nome.trim(),
+    orgao: u.orgao.trim(),
+    email: u.email.trim().toLowerCase(),
+    tipo,
+    processo: processo.slice(0, 200),
+  });
+  if (error) console.log(JSON.stringify({ event: "registro_falhou", message: error.message }));
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -416,6 +437,7 @@ Deno.serve(async (req: Request) => {
 
     if (!body.input || !body.inputType) return badRequest("Campos 'input' e 'inputType' são obrigatórios.");
     if (body.input.length > MAX_INPUT_CHARS) return badRequest("O texto do processo é longo demais.");
+    if (!usuarioValido(body.usuario)) return badRequest("Informe nome, órgão e e-mail para usar o assistente. Recarregue a página.");
 
     let importedAsIs: RawGraph | undefined;
     if (body.asIsGraph !== undefined) {
@@ -539,6 +561,7 @@ Responda SOMENTE com o JSON no formato solicitado.`,
 
     const usageSummary = summarizeUsage(usage);
     console.log(JSON.stringify({ event: "analysis_usage", ...usageSummary }));
+    await registrarAnalise(body.usuario, importedAsIs ? "bpmn" : body.inputType, asIsRaw.process_name);
 
     return new Response(
       JSON.stringify({

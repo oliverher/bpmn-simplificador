@@ -841,3 +841,43 @@ button {
 .transcribing {
   padding: 3rem 0;
 }
+
+/* Identificação */
+.identify-form {
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+.identify-consent {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.identify-consent input {
+  margin-top: 0.25rem;
+}
+
+.identify-nav {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 1.5rem;
+}
+
+.identify-who {
+  text-align: right;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin-bottom: 1rem;
+}
+
+.identify-who button {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline;
+  color: var(--brand-green);
+  cursor: pointer;
+}

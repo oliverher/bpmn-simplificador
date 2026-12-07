@@ -56,7 +56,15 @@ export interface ImageInput {
   data: string;
 }
 
+export interface Usuario {
+  nome: string;
+  orgao: string;
+  email: string;
+}
+
 export interface AnalyzeProcessRequest {
+  /** Quem está usando: a função grava junto com a análise. */
+  usuario?: Usuario;
   /** "transcribe" só lê as imagens e devolve o texto do processo; "analyze" (padrão) faz a análise completa. */
   mode?: "analyze" | "transcribe";
   inputType: "process_name" | "activities_list";

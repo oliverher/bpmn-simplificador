@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./lib/supabaseClient";
 import { Header } from "./components/Header";
+import { IdentifyForm, usuarioSalvo } from "./components/IdentifyForm";
 import { Stepper } from "./components/Stepper";
 import { StartStep, type StartData } from "./components/steps/StartStep";
 import { ReviewStep } from "./components/steps/ReviewStep";
@@ -28,6 +29,8 @@ async function functionErrorMessage(error: unknown): Promise<string> {
 function App() {
   const [sessionReady, setSessionReady] = useState(false);
   const [step, setStep] = useState(1);
+  const [usuario, setUsuario] = useState(usuarioSalvo);
+  const [identificando, setIdentificando] = useState(() => !usuarioSalvo());
   const [startData, setStartData] = useState<StartData | null>(null);
   const [result, setResult] = useState<ProcessAnalysisResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -86,6 +89,7 @@ function App() {
     setError(null);
 
     const request: AnalyzeProcessRequest = {
+      usuario: usuario ?? undefined,
       inputType: startData.tab === "process_name" ? "process_name" : "activities_list",
       input: startData.bpmnGraph
         ? startData.bpmnGraph.process_name
@@ -132,7 +136,27 @@ function App() {
       <Stepper currentStep={step} />
 
       <main className="wizard-main">
-        {step === 1 && <StartStep onContinue={handleStartContinue} />}
+        {identificando && (
+          <IdentifyForm
+            inicial={usuario}
+            onDone={(u) => {
+              setUsuario(u);
+              setIdentificando(false);
+            }}
+          />
+        )}
+
+        {!identificando && step === 1 && usuario && (
+          <>
+            <p className="identify-who">
+              {usuario.nome} · {usuario.orgao} ·{" "}
+              <button type="button" onClick={() => setIdentificando(true)}>
+                não é você?
+              </button>
+            </p>
+            <StartStep onContinue={handleStartContinue} />
+          </>
+        )}
 
         {step === 2 && startData && transcribing && (
           <div className="transcribing">
