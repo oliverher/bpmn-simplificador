@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { HelpModal } from "./HelpModal";
-import logoEstadoGoias from "../assets/logo-estado-goias.png";
+import logoEstadoGoias from "../assets/logo-estado-goias-branco.png";
 
 export function Header() {
   const [helpOpen, setHelpOpen] = useState(false);
